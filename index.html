@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Universe - Desktop Platform</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/loader.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.1/ethers.umd.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #0d1117;
+            --surface-color: #161b22;
+            --primary-color: #5d5cde;
+            --primary-color-hover: #7c7bf7;
+            --border-color: #30363d;
+            --user-bubble-color: #2f81f7;
+            --ai-bubble-color: #21262d;
+            --primary-text-color: #c9d1d9;
+            --secondary-text-color: #8b949e;
+            --danger-color: #f85149;
+            --success-color: #3fb950;
+            --warning-color: #d29922;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--primary-text-color);
+        }
+
+        /* Monaco Editor Styling Fix */
+        .monaco-editor-background, .monaco-editor .view-overlays {
+            background-color: var(--surface-color) !important;
+        }
+
+        .monaco-editor {
+            font-family: 'Fira Code', 'Consolas', 'Courier New', monospace;
+        }
+
+        .chat-container {
+            height: calc(100vh - 4rem); /* Full height minus header */
+            overflow-y: auto;
+        }
+
+        /* Custom scrollbar for better aesthetics */
+        .chat-container::-webkit-scrollbar { width: 8px; }
+        .chat-container::-webkit-scrollbar-thumb { background-color: var(--border-color); border-radius: 4px; }
+        .chat-container::-webkit-scrollbar-track { background-color: var(--surface-color); }
+    </style>
+</head>
+<body class="font-sans antialiased">
+
+    <!-- Header -->
+    <header class="h-16 bg-surface-color border-b border-border-color flex items-center justify-between px-6 sticky top-0 z-10 shadow-lg">
+        <h1 class="text-xl font-bold flex items-center text-primary-color">
+            <i class="fas fa-brain mr-3 text-2xl"></i> AI Universe
+        </h1>
+        
+        <!-- GitHub Integration Buttons -->
+        <div id="github-controls" class="flex space-x-2">
+            <!-- Connect/Disconnect Button Group -->
+            <button id="github-connect-btn" onclick="handleGitHubConnect()" 
+                class="bg-success-color hover:bg-green-700 text-white font-semibold py-2 px-4 rounded-lg shadow-md transition duration-200 hidden">
+                <i class="fab fa-github mr-2"></i> Connect GitHub
+            </button>
+            <button id="github-disconnect-btn" onclick="handleGitHubDisconnect()" 
+                class="bg-danger-color hover:bg-red-700 text-white font-semibold py-2 px-4 rounded-lg shadow-md transition duration-200 hidden">
+                <i class="fas fa-sign-out-alt mr-2"></i> Disconnect GitHub
+            </button>
+
+            <!-- API Test Buttons (Visible when connected) -->
+            <button id="export-gist-btn" onclick="testGistExport()" 
+                class="bg-primary-color hover:bg-primary-color-hover text-white font-semibold py-2 px-4 rounded-lg shadow-md transition duration-200 hidden">
+                <i class="fas fa-file-export mr-2"></i> Export Test Gist
+            </button>
+            <button id="list-repos-btn" onclick="listRepos()" 
+                class="bg-primary-color hover:bg-primary-color-hover text-white font-semibold py-2 px-4 rounded-lg shadow-md transition duration-200 hidden">
+                <i class="fas fa-folder-open mr-2"></i> List Repos
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex h-screen overflow-hidden">
+        <!-- Sidebar/File Explorer (Placeholder) -->
+        <div class="w-1/5 bg-surface-color border-r border-border-color p-4 flex flex-col">
+            <h2 class="text-lg font-semibold mb-4 text-secondary-text-color">Threads</h2>
+            <div class="space-y-2">
+                <!-- Example Threads (for context) -->
+                <div class="p-2 rounded-lg bg-ai-bubble-color hover:bg-border-color cursor-pointer transition">
+                    <p class="text-sm">Initial Setup Chat</p>
+                </div>
+                <div class="p-2 rounded-lg bg-ai-bubble-color hover:bg-border-color cursor-pointer transition">
+                    <p class="text-sm">Ethereum Contract Idea</p>
+                </div>
+            </div>
+            
+            <div class="mt-auto pt-4 border-t border-border-color">
+                <!-- Input for the GitHub Client ID -->
+                <p class="text-sm text-secondary-text-color mb-2">GitHub Client ID:</p>
+                <input type="text" id="client-id-input" placeholder="Paste your client_id here"
+                       class="w-full p-2 text-sm bg-ai-bubble-color border border-border-color rounded-lg focus:ring-primary-color focus:border-primary-color"
+                       onchange="localStorage.setItem('gemini_github_client_id', this.value); updateGitHubUiState();">
+                <p class="text-xs mt-1 text-warning-color">Client ID is stored locally for OAuth flow.</p>
+            </div>
+        </div>
+
+        <!-- Chat and Editor Area -->
+        <div class="flex-1 flex flex-col">
+            <!-- Chat Area -->
+            <div id="chat-area" class="chat-container flex-1 p-6 space-y-4">
+                <!-- Sample Chat Message -->
+                <div class="flex justify-start">
+                    <div class="bg-ai-bubble-color p-3 rounded-xl max-w-2xl shadow-md">
+                        <p class="text-sm font-semibold text-primary-color">AI Assistant</p>
+                        <p class="text-primary-text-color">Welcome! I am ready to help you with your coding projects. Let's integrate GitHub.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Input Bar (Placeholder) -->
+            <div class="bg-surface-color border-t border-border-color p-4">
+                <div class="flex space-x-3">
+                    <input type="text" placeholder="Message AI Universe..." 
+                           class="flex-1 p-3 rounded-lg bg-ai-bubble-color border border-border-color focus:ring-primary-color focus:border-primary-color transition"
+                           id="chat-input">
+                    <button class="bg-primary-color hover:bg-primary-color-hover text-white p-3 rounded-lg font-semibold transition">
+                        <i class="fas fa-paper-plane"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Monaco Editor (Placeholder) -->
+        <div id="editor-container" class="w-2/5 bg-surface-color border-l border-border-color">
+            <div id="monaco-editor" class="h-full"></div>
+        </div>
+    </main>
+
+    <!-- Custom App Modal (Replaces alert()) -->
+    <div id="app-modal" class="fixed inset-0 bg-black bg-opacity-70 z-50 flex items-center justify-center hidden transition-opacity duration-300">
+        <div class="bg-surface-color p-6 rounded-xl shadow-2xl max-w-sm w-full border border-border-color">
+            <div class="flex justify-between items-center mb-4">
+                <h3 id="modal-title" class="text-lg font-bold text-primary-color">Message</h3>
+                <button onclick="document.getElementById('app-modal').classList.add('hidden')" class="text-secondary-text-color hover:text-primary-text-color">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <p id="modal-body" class="text-sm text-primary-text-color mb-4"></p>
+            <div class="text-right">
+                <button onclick="document.getElementById('app-modal').classList.add('hidden')" class="bg-primary-color hover:bg-primary-color-hover text-white py-2 px-4 rounded-lg font-semibold transition">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN APPLICATION SCRIPT -->
+    <script>
+        // NOTE: Firestore variables are included for context but are not directly used by the GitHub features.
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+
+        // --- Custom Message Display (replacing alert()) ---
+        /**
+         * Shows a custom modal message to the user.
+         * @param {string} title - The title of the message.
+         * @param {string} message - The main body content of the message.
+         * @param {boolean} isError - If true, styles the title for errors.
+         */
+        function showAppMessage(title, message, isError = false) {
+            const modal = document.getElementById('app-modal');
+            const modalTitle = document.getElementById('modal-title');
+            const modalBody = document.getElementById('modal-body');
+
+            modalTitle.textContent = title;
+            modalBody.textContent = message;
+
+            // Set dynamic colors based on message type
+            modalTitle.className = `text-lg font-bold ${isError ? 'text-danger-color' : 'text-primary-color'}`;
+            
+            // Show the modal
+            modal.classList.remove('hidden');
+
+            // Hide the modal after a few seconds if it's a success/info message
+            if (!isError) {
+                setTimeout(() => {
+                    // Only auto-hide if not manually closed
+                    if (!modal.classList.contains('hidden')) { 
+                        modal.classList.add('hidden');
+                    }
+                }, 4000);
+            }
+        }
+
+        // --- GitHub State Management and Utility Functions ---
+
+        // Global State (Simulated UI_STATE)
+        let UI_STATE = {
+            githubToken: localStorage.getItem("gemini_github_token") || null,
+            repoList: [],
+            // You would manage other application states here
+        };
+
+        // --- GitHub API Functions ---
+
+        /**
+         * Pushes file content to a specific path in a GitHub repository using the REST API.
+         * @param {string} repo - The full repository name (e.g., 'username/repo-name').
+         * @param {string} path - The file path within the repository (e.g., 'src/data.json').
+         * @param {string} content - The plain string content of the file.
+         */
+        async function uploadToGitHub(repo, path, content) {
+          const token = UI_STATE.githubToken;
+          if (!token) {
+            showAppMessage("GitHub Required", "Please connect your GitHub account first to upload files.", true);
+            return;
+          }
+          
+          const api = `https://api.github.com/repos/${repo}/contents/${path}`;
+          
+          // Base64 encoding the content for the GitHub API, ensuring full Unicode support
+          const base64Content = btoa(unescape(encodeURIComponent(content)));
+
+          try {
+            showAppMessage("Uploading...", `Attempting to commit file to ${repo}/${path}...`);
+            const res = await fetch(api, {
+              method: "PUT",
+              headers: {
+                "Authorization": `token ${token}`,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                message: "AI Universe sync: Committed via API",
+                content: base64Content
+                // 'sha' key would be added here if you were updating an existing file
+              })
+            });
+
+            if (!res.ok) {
+                const errorData = await res.json().catch(() => ({ message: 'No error message available.' }));
+                showAppMessage("GitHub Upload Failed", `Status: ${res.status}. Error: ${errorData.message || 'Unknown error.'}`, true);
+            } else {
+                showAppMessage("GitHub Success", `File committed to ${repo}/${path} successfully.`, false);
+            }
+          } catch (error) {
+            showAppMessage("Network Error", `Could not reach GitHub API: ${error.message}`, true);
+          }
+        }
+
+        /**
+         * Creates a new private Gist.
+         * @param {string} filename - The name of the file within the Gist.
+         * @param {string} content - The string content for the file.
+         */
+        async function createGist(filename, content) {
+          const token = UI_STATE.githubToken;
+          if (!token) {
+            showAppMessage("GitHub Required", "Please connect your GitHub account first to create a Gist.", true);
+            return null;
+          }
+          
+          try {
+            showAppMessage("Gist Creation...", `Attempting to create private Gist for ${filename}...`);
+            const res = await fetch("https://api.github.com/gists", {
+              method: "POST",
+              headers: { 
+                "Authorization": `token ${token}`,
+                "Content-Type": "application/json" 
+              },
+              body: JSON.stringify({
+                description: "AI Universe Chat Export",
+                public: false, // Creates a private Gist
+                files: { [filename]: { content } }
+              })
+            });
+
+            const data = await res.json();
+            
+            if (!res.ok) {
+                showAppMessage("Gist Creation Failed", `Status: ${res.status}. Error: ${data.message || 'Unknown error.'}`, true);
+                return null;
+            } else {
+                showAppMessage("Gist Created", `Private Gist created successfully. URL: ${data.html_url}`, false);
+                return data; // returns the Gist object
+            }
+          } catch (error) {
+            showAppMessage("Network Error", `Could not reach GitHub API: ${error.message}`, true);
+            return null;
+          }
+        }
+
+        /**
+         * Fetches a list of the authenticated user's repositories (Optional flow).
+         */
+        async function listRepos() {
+          const token = UI_STATE.githubToken;
+          if (!token) {
+            showAppMessage("GitHub Required", "Please connect your GitHub account first to list repositories.", true);
+            return [];
+          }
+          
+          try {
+            showAppMessage("Loading Repos...", "Fetching repository list from GitHub...");
+            const r = await fetch("https://api.github.com/user/repos?sort=updated", {
+              headers: { Authorization: `token ${token}` }
+            });
+            
+            const repos = await r.json();
+
+            if (!r.ok) {
+                showAppMessage("Repo List Failed", `Status: ${r.status}. Error: ${repos.message || 'Unknown error.'}`, true);
+                return [];
+            }
+
+            // Map and store essential repo data
+            UI_STATE.repoList = repos.map(repo => ({
+                id: repo.id,
+                name: repo.full_name,
+                url: repo.html_url
+            }));
+            
+            showAppMessage("Repos Loaded", `${UI_STATE.repoList.length} repositories fetched successfully. Check console for list.`, false);
+            console.log("Fetched Repositories (UI_STATE.repoList):", UI_STATE.repoList);
+            return UI_STATE.repoList;
+
+          } catch (error) {
+            showAppMessage("Network Error", `Could not reach GitHub API: ${error.message}`, true);
+            return [];
+          }
+        }
+
+        // --- UI Interaction Handlers ---
+
+        /**
+         * Initiates the GitHub OAuth login flow.
+         */
+        function handleGitHubConnect() {
+            const clientId = localStorage.getItem("gemini_github_client_id");
+            if (!clientId || clientId.length < 10) {
+                showAppMessage("Configuration Error", "Please enter your GitHub Client ID in the sidebar field.", true);
+                return;
+            }
+
+            const scopes = "repo,gist"; // Use only necessary scopes
+            // IMPORTANT: Ensure this redirectUri matches your registered GitHub Application setting!
+            const redirectUri = window.location.origin + "/auth.html"; 
+            const githubAuthUrl = `https://github.com/login/oauth/authorize?client_id=${clientId}&scope=${scopes}&redirect_uri=${redirectUri}`;
+
+            // Open the new window for OAuth
+            window.open(githubAuthUrl, 'githubAuth', 'width=800,height=700');
+            showAppMessage("Connecting...", "A new window has opened. Please authorize AI Universe on GitHub.");
+        }
+
+        /**
+         * Clears the GitHub token from local storage and updates state.
+         */
+        function handleGitHubDisconnect() {
+            localStorage.removeItem("gemini_github_token");
+            UI_STATE.githubToken = null;
+            updateGitHubUiState();
+            showAppMessage("Disconnected", "GitHub token successfully removed.", false);
+        }
+        
+        /**
+         * Test function to demonstrate Gist creation (called from UI button).
+         */
+        function testGistExport() {
+            const testContent = [
+                '// This is a test file automatically exported from the AI Universe application.',
+                '// The token-based GitHub API connection is working!',
+                `// Export time: ${new Date().toISOString()}`
+            ].join('\n');
+            createGist("ai_universe_export_" + Date.now() + ".js", testContent);
+        }
+
+        /**
+         * Updates the visibility and state of GitHub UI elements based on token presence.
+         */
+        function updateGitHubUiState() {
+            const token = localStorage.getItem("gemini_github_token");
+            UI_STATE.githubToken = token;
+            
+            const connectBtn = document.getElementById('github-connect-btn');
+            const disconnectBtn = document.getElementById('github-disconnect-btn');
+            const exportGistBtn = document.getElementById('export-gist-btn');
+            const listReposBtn = document.getElementById('list-repos-btn');
+            const clientIdInput = document.getElementById('client-id-input');
+            
+            // Load Client ID input from localStorage
+            const storedClientId = localStorage.getItem("gemini_github_client_id") || '';
+            if (clientIdInput) clientIdInput.value = storedClientId;
+
+
+            if (token) {
+                // If connected
+                if(connectBtn) connectBtn.classList.add('hidden');
+                if(disconnectBtn) disconnectBtn.classList.remove('hidden');
+                if(exportGistBtn) exportGistBtn.classList.remove('hidden');
+                if(listReposBtn) listReposBtn.classList.remove('hidden');
+                if(clientIdInput) clientIdInput.disabled = true;
+            } else {
+                // If disconnected
+                if(connectBtn) connectBtn.classList.remove('hidden');
+                if(disconnectBtn) disconnectBtn.classList.add('hidden');
+                if(exportGistBtn) exportGistBtn.classList.add('hidden');
+                if(listReposBtn) listReposBtn.classList.add('hidden');
+                if(clientIdInput) clientIdInput.disabled = false;
+            }
+        }
+        
+        /**
+         * Listens for the success message from the auth.html popup window to trigger a UI update.
+         */
+        window.addEventListener('message', (event) => {
+            // Security: Check origin
+            if (event.origin !== window.location.origin) return; 
+            
+            if (event.data === 'github_auth_success') {
+                updateGitHubUiState();
+            }
+        });
+
+        // Debounce utility function to limit how often a function can run
+        function debounce(func, timeout = 100) {
+            let timer;
+            return (...args) => {
+                clearTimeout(timer);
+                timer = setTimeout(() => { func.apply(this, args); }, timeout);
+            };
+        }
+
+        // Initialize UI state and Client ID input on page load
+        document.addEventListener('DOMContentLoaded', () => {
+            updateGitHubUiState();
+        });
+
+
+        // --- Monaco Editor Initialization (Standard setup) ---
+        require.config({ paths: { 'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs' }});
+        require(['vs/editor/editor.main'], function() {
+            const editorElement = document.getElementById('monaco-editor');
+            if (editorElement) {
+                window.editor = monaco.editor.create(editorElement, {
+                    value: [
+                        '// GitHub API Utility Functions are loaded.',
+                        '// 1. Enter your Client ID in the sidebar.',
+                        '// 2. Click "Connect GitHub".',
+                        '// 3. Use `uploadToGitHub("username/repo", "path/file.js", "content")` to commit files!',
+                        '// 4. Use `listRepos()` and check the console for a list of your repositories.'
+                    ].join('\n'),
+                    language: 'javascript',
+                    theme: 'vs-dark',
+                    minimap: { enabled: false },
+                    automaticLayout: true
+                });
+
+                // --- Mitigation for ResizeObserver Loop Error ---
+                // Manually trigger layout on window resize with a debounce
+                const debouncedLayout = debounce(() => {
+                    if (window.editor) {
+                        window.editor.layout();
+                    }
+                }, 100); 
+
+                window.addEventListener('resize', debouncedLayout);
+                // ------------------------------------------------
+            }
+        });
+    </script>
+</body>
+</html>
